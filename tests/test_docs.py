@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 from pathlib import Path
 
-import tomllib
+import pytest
 
 from mac_headless_ops.launchd import FIELDS, JobSpec, errors_only, validate
 
@@ -15,12 +16,22 @@ def _example_paths(repo_root: Path) -> list[Path]:
 
 
 def test_pyproject_declares_the_cli_and_python_version(repo_root):
-    data = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
-    project = data["project"]
-    assert project["name"] == "mac-headless-ops"
-    assert project["scripts"]["macops"] == "mac_headless_ops.cli:main"
-    assert project["requires-python"].startswith(">=3.10")
-    assert project["dependencies"] == []
+    # Read as text on purpose: tomllib only joins the standard library in 3.11.
+    text = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'name = "mac-headless-ops"' in text
+    assert 'macops = "mac_headless_ops.cli:main"' in text
+    assert 'requires-python = ">=3.10"' in text
+    assert "dependencies = []" in text
+
+
+def test_installed_distribution_exposes_the_console_script():
+    entry_points = importlib.metadata.entry_points()
+    scripts = [
+        entry for entry in entry_points.select(group="console_scripts") if entry.name == "macops"
+    ]
+    if not scripts:
+        pytest.skip("the package is not installed in this environment")
+    assert scripts[0].value == "mac_headless_ops.cli:main"
 
 
 def test_readme_covers_install_usage_and_license(repo_root):

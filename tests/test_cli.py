@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import plistlib
+import sys
 
 import pytest
 
@@ -55,15 +56,16 @@ def test_doctor_exit_zero_overrides_the_verdict(fixtures_dir):
     assert main(["doctor", "--fixture", str(fixtures_dir), "--exit-zero"]) == 0
 
 
+def test_missing_fixture_directory_is_a_usage_error(tmp_path):
+    assert main(["doctor", "--fixture", str(tmp_path / "nope")]) == 2
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="covers the non-macOS fallback of the CLI")
 def test_doctor_without_macos_reports_skips(capsys):
     code = main(["doctor"])
     out = capsys.readouterr().out
     assert code == 0
     assert "macOS only" in out
-
-
-def test_missing_fixture_directory_is_a_usage_error(tmp_path):
-    assert main(["doctor", "--fixture", str(tmp_path / "nope")]) == 2
 
 
 def test_governor_plan_prints_env(fixtures_dir, capsys):
