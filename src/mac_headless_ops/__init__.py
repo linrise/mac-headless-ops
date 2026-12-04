@@ -1,7 +1,7 @@
 """Toolkit for running Apple Silicon macOS machines headless.
 
 The package has one public entry point, the ``macops`` command line tool, and
-three building blocks behind it:
+four building blocks behind it:
 
 ``macops.doctor``
     Read-only diagnostics for power, firewall, remote access, unified memory
@@ -11,6 +11,9 @@ three building blocks behind it:
     deriving conservative Ollama environment variables.
 ``macops.launchd``
     A small, validated generator for ``launchd`` plists.
+``macops.sanitize``
+    A local secret, private-network and PII scan for a tree or the git index,
+    plus the ``pre-push`` hook that runs it.
 
 Every hardware probe is expressed as text parsing plus a swappable command
 runner, so the whole toolkit can be exercised on Linux and inside CI.
@@ -31,21 +34,26 @@ from .governor import (
     plan_need,
 )
 from .launchd import Issue, JobSpec, validate
+from .sanitize import Finding, Scan, install_hook, scan_repository
 
 __all__ = [
+    "Finding",
     "Issue",
     "JobSpec",
     "ModelEstimate",
     "Plan",
     "Policy",
     "Report",
+    "Scan",
     "Snapshot",
     "Verdict",
     "__version__",
     "collect",
     "estimate_model",
+    "install_hook",
     "plan_model",
     "plan_need",
     "run_doctor",
+    "scan_repository",
     "validate",
 ]

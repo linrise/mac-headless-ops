@@ -41,6 +41,8 @@ def test_readme_covers_install_usage_and_license(repo_root):
         "macops doctor",
         "macops governor plan",
         "macops launchd render",
+        "macops sanitize --root",
+        "--install-hook",
         "MIT",
         "--fixture",
     ):

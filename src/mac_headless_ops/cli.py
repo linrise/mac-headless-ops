@@ -12,6 +12,7 @@ from .doctor import run_doctor
 from .governor import Policy, estimate_model, plan_model, plan_need, read_memory
 from .launchd import JobSpec, SpecError, errors_only, example_spec, validate
 from .runner import CommandRunner, FixtureRunner, SubprocessRunner
+from .sanitize import HookResult, install_hook, load_denylist, scan_repository
 from .units import GIB
 
 PROG = "macops"
@@ -186,6 +187,67 @@ def cmd_launchd(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# sanitize
+# ---------------------------------------------------------------------------
+
+
+def _scan_denylist(path: str | None) -> tuple[str, ...]:
+    if path is None:
+        return ()
+    try:
+        return load_denylist(path)
+    except OSError as exc:
+        raise UsageError(f"cannot read denylist: {exc}") from exc
+
+
+def _report_hook(result: HookResult, args: argparse.Namespace) -> int:
+    if args.json:
+        payload = {
+            "tool": PROG,
+            "version": __version__,
+            "hook": {
+                "path": str(result.path),
+                "action": result.action,
+                "backup": str(result.backup) if result.backup else None,
+            },
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    messages = {
+        "installed": f"installed {result.path}",
+        "updated": f"refreshed {result.path}",
+        "unchanged": f"already installed: {result.path}",
+    }
+    print(messages.get(result.action, f"{result.action}: {result.path}"))
+    if result.backup:
+        print(f"macops: kept the previous hook as {result.backup}")
+    print("macops: this hook runs `macops sanitize` before every push")
+    return 0
+
+
+def cmd_sanitize(args: argparse.Namespace) -> int:
+    if args.install_hook:
+        if args.staged:
+            raise UsageError("--staged scans files; it cannot be combined with --install-hook")
+        return _report_hook(install_hook(args.root, force=args.force), args)
+
+    if args.force:
+        raise UsageError("--force only applies with --install-hook")
+
+    scan = scan_repository(
+        args.root,
+        denylist=_scan_denylist(args.denylist),
+        staged=args.staged,
+    )
+    if args.json:
+        print(scan.to_json(version=__version__))
+    else:
+        print(scan.render_text())
+    return scan.exit_code()
+
+
+# ---------------------------------------------------------------------------
 # parser
 # ---------------------------------------------------------------------------
 
@@ -236,8 +298,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
         description="Operate a headless Apple Silicon Mac: diagnostics, local LLM memory "
-        "budgeting and launchd job generation.",
-        epilog="Every command is read-only unless it writes a file you name with --out.",
+        "budgeting, launchd job generation and a pre-push secret scan.",
+        epilog="Every command is read-only unless it writes a file you name with --out, "
+        "or the pre-push hook you ask for with --install-hook.",
     )
     parser.add_argument("--version", action="version", version=f"{PROG} {__version__}")
 
@@ -312,6 +375,34 @@ def build_parser() -> argparse.ArgumentParser:
     example = launchd_sub.add_parser("example", help="print a complete example job description")
     example.add_argument("--domain", choices=["user", "system"], default="user")
     example.set_defaults(func=cmd_launchd)
+
+    sanitize = subparsers.add_parser(
+        "sanitize",
+        help="scan a tree or the git index for secrets, private network details and PII",
+        description="The same rules the CI public-safety job uses. Exit code 1 means findings "
+        "exist, so the tree must not be published.",
+    )
+    sanitize.add_argument("--root", default=".", help="directory to scan (default: .)")
+    sanitize.add_argument(
+        "--staged", action="store_true", help="scan only the files staged for the next commit"
+    )
+    sanitize.add_argument("--json", action="store_true", help="emit JSON instead of text")
+    sanitize.add_argument(
+        "--denylist",
+        metavar="FILE",
+        help="file with extra literal terms to reject, one per line",
+    )
+    sanitize.add_argument(
+        "--install-hook",
+        action="store_true",
+        help="install or verify the .git/hooks/pre-push hook instead of scanning",
+    )
+    sanitize.add_argument(
+        "--force",
+        action="store_true",
+        help="with --install-hook, keep an existing hook as pre-push.pre-macops",
+    )
+    sanitize.set_defaults(func=cmd_sanitize)
 
     return parser
 

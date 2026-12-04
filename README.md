@@ -16,9 +16,11 @@ This tool covers the three things that actually break:
 | `macops doctor` | Will this machine still be reachable next month? |
 | `macops governor` | Does this model fit, and which `OLLAMA_*` values make it fit? |
 | `macops launchd` | Will this scheduled job actually load? |
+| `macops sanitize` | Is anything in this tree too private to push? |
 
-Everything is **read-only** except a plist you explicitly ask it to write, and the package has
-**no runtime dependencies** beyond the Python standard library.
+Everything is **read-only** except a plist you explicitly ask it to write, the local
+`pre-push` hook you explicitly ask it to install, and the package has **no runtime
+dependencies** beyond the Python standard library.
 
 ---
 
@@ -170,6 +172,66 @@ macops launchd validate my-job.json
 
 ---
 
+## `macops sanitize`
+
+CI refuses a commit that carries a credential, and a public commit is permanent once it
+lands. `sanitize` runs the same rules locally, on the working tree or on exactly what the
+next commit would publish:
+
+```console
+$ macops sanitize --root .
+macops sanitize  (tree: ., 34 files)
+
+Summary: no findings in 34 file(s)
+
+$ macops sanitize --staged
+macops sanitize  (staged: ., 2 files)
+
+FAIL  docs/notes.md:12  email         email address  [contact***today]
+FAIL  docs/notes.md:14  private-ipv4  private, CGNAT or mesh VPN IPv4 address  [host is***]
+
+Summary: 2 finding(s) in 2 file(s)  (email 1, private-ipv4 1)
+```
+
+What it looks for:
+
+* **Credentials** — GitHub, OpenAI-style, AWS, Slack and GitLab tokens, private key blocks.
+* **Network details** — private, CGNAT and IPv6 unique-local addresses, tunnel hostnames.
+* **Personal data** — e-mail addresses, absolute user-home paths, phone numbers and Korean
+  resident registration numbers.
+* **Your own terms** — `--denylist FILE` rejects extra literals, one per line, `#` comments
+  allowed, matched case-insensitively.
+
+The matched value is never printed: the report shows the file, the line and the rule, with
+the span replaced by `***`, so a CI log or a pasted report stays safe too.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | clean, or the hook was installed |
+| `1` | findings exist; do not publish |
+| `2` | usage error, an unreadable denylist, or a git problem |
+
+`--root` walks the working tree and skips `.git`, caches and build output, plus binaries and
+files over 2 MiB. `--staged` reads the index rather than the working tree, because the index
+is what the commit would contain: a secret staged and then edited away locally is still a
+secret that would have been pushed. `--json` emits the same content for a log file.
+
+### The `pre-push` hook
+
+```console
+$ macops sanitize --install-hook
+installed /path/to/repo/.git/hooks/pre-push
+macops: this hook runs `macops sanitize` before every push
+```
+
+The hook pins the interpreter that installed it and scans the whole tree, so a push stops
+before a secret leaves the machine. A `pre-push` that macops did not write is never
+overwritten: the installer exits `2` and says so, and `--force` first keeps it as
+`pre-push.pre-macops`. Running `--install-hook` again refreshes a hook macops wrote and
+reports `already installed` when nothing changed. Nothing is installed without that flag.
+
+---
+
 ## Fixtures
 
 Every probe is text parsing behind a swappable command runner, and all output formats are
@@ -195,6 +257,8 @@ names (`pmset -g custom`, `vm_stat`, `df -kP /`, `sysctl -n hw.memsize`, …) pl
 * `launchd` renders a file; it never writes to `/Library` or `~/Library`, never calls
   `launchctl`, and never runs as root.
 * `governor` is pure arithmetic except when it reads `hw.memsize` and `vm_stat`.
+* `sanitize` only reads the files it reports on. It writes one file in one case: the
+  `pre-push` hook, and only when you pass `--install-hook`.
 
 Known limits: the parsers follow macOS 13–15 output. Apple is not involved in this project and
 has not endorsed it; `pmset`, `launchd` and Ollama are their owners' products. Memory estimates
@@ -213,7 +277,7 @@ while a model is actually serving.
 python3 -m pip install --user .
 ```
 
-세 가지 명령:
+네 가지 명령:
 
 * `macops doctor` — 절전 설정(`pmset`), 방화벽, SSH/VNC 포트, 통합 메모리 압박, 디스크 여유를
   점검합니다. 읽기 전용이고, 실패가 있으면 종료 코드 1을 돌려줍니다.
@@ -222,6 +286,9 @@ python3 -m pip install --user .
   판정에 맞춰 출력합니다. `--env`를 붙이면 `export` 줄로 나옵니다.
 * `macops launchd` — JSON 작업 설명을 검증한 뒤 `.plist`로 렌더링합니다. 설치는 하지 않으므로,
   출력된 경로에 복사하고 안내되는 `launchctl bootstrap` 명령을 직접 실행하면 됩니다.
+* `macops sanitize` — 토큰·개인키·사설망 주소·이메일·전화번호 같은 값이 섞였는지 작업 트리나
+  스테이징된 내용을 검사합니다. 찾은 값은 `***`로 가려서 보여주고, 있으면 종료 코드 1입니다.
+  `--install-hook`으로 `pre-push` 훅을 설치하면 push 전에 자동으로 검사합니다.
 
 맥이 없거나 원격지 맥의 상태를 재현하려면 `--fixture examples/fixtures`를 붙이면 됩니다.
 자세한 사용법은 위 영문 절을 참고하세요.
