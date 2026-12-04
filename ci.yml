@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  public-safety:
+    name: public safety scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Generic rules always run (credentials, private addresses, tunnel hosts,
+      # e-mail, phone numbers, home paths). The project denylist is extra and is
+      # supplied as a repository secret so it never appears in this public tree.
+      - name: Scan for secrets, private network details and PII
+        env:
+          DENYLIST_TERMS: ${{ secrets.PUBLIC_SAFE_DENYLIST }}
+        run: |
+          if [ -n "${DENYLIST_TERMS:-}" ]; then
+            printf '%s\n' "$DENYLIST_TERMS" > "$RUNNER_TEMP/public-safe-terms.txt"
+            python3 tools/public_safe.py --root . --denylist "$RUNNER_TEMP/public-safe-terms.txt"
+          else
+            echo "::notice::PUBLIC_SAFE_DENYLIST is not configured; running generic rules only"
+            python3 tools/public_safe.py --root .
+          fi
+
+  lint:
+    name: lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    name: test (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest
+      - name: Doctor against recorded macOS output
+        run: python -m mac_headless_ops doctor --fixture examples/fixtures
+
+  macos:
+    name: macOS smoke test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest
+      - name: Probe the real machine (never fails the build)
+        run: python -m mac_headless_ops doctor --exit-zero
