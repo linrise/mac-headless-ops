@@ -1,0 +1,239 @@
+# mac-headless-ops
+
+**Operate a headless Apple Silicon Mac like a server.** Diagnose why it fell off the network,
+budget unified memory for local LLMs, and generate `launchd` jobs that load the first time.
+
+[![CI](https://github.com/linrise/mac-headless-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/linrise/mac-headless-ops/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+
+A Mac mini or Mac Studio left in a cupboard is a great little server — until it idles itself
+to sleep, or a 14B model quietly pushes the whole machine into swap and SSH stops answering.
+This tool covers the three things that actually break:
+
+| Command | Question it answers |
+| --- | --- |
+| `macops doctor` | Will this machine still be reachable next month? |
+| `macops governor` | Does this model fit, and which `OLLAMA_*` values make it fit? |
+| `macops launchd` | Will this scheduled job actually load? |
+
+Everything is **read-only** except a plist you explicitly ask it to write, and the package has
+**no runtime dependencies** beyond the Python standard library.
+
+---
+
+## Install
+
+```bash
+python3 -m pip install --user .
+# or, isolated:
+pipx install .
+```
+
+Python 3.10 or newer. macOS 13–15 is the supported target for live probing; every parser is
+also exercised on Linux through recorded fixtures (see [Fixtures](#fixtures)).
+
+---
+
+## `macops doctor`
+
+Ten checks, no configuration, no root required for most of them:
+
+```console
+$ macops doctor
+macops doctor  (macOS 14.6.1 on Apple M1 Pro)
+
+OK    platform             macOS 14.6.1
+OK    power.sleep          idle sleep is disabled, the machine stays awake on AC power
+OK    power.wake-on-lan    wake for network access is enabled
+OK    power.autorestart    the machine restarts automatically after a power failure
+OK    firewall.state       the application firewall is on
+OK    access.remote-login  Remote Login is enabled
+OK    access.ssh-port      listening on tcp/22: * (all interfaces)
+OK    access.vnc-port      listening on tcp/5900: *
+OK    memory.pressure      19.76 GiB available of 32.00 GiB (62%); wired 3.61 GiB, compressor 764.06 MiB
+OK    memory.swap          no swap in use
+OK    disk.root            192.02 GiB free of 460.43 GiB on / (42% of the volume)
+
+Summary: 10 ok, 0 warn, 0 fail, 1 skip
+```
+
+What it looks at:
+
+* **Power** — `pmset -g custom`: AC idle sleep, wake-on-LAN, restart after power loss. A
+  sleeping server is an unreachable server.
+* **Network exposure** — application firewall state, Remote Login, and the actual LISTEN
+  sockets from `netstat`, so "Remote Login is on but nothing listens on 22" is caught.
+* **Unified memory** — `vm_stat` plus `hw.memsize`. Apple Silicon shares memory with the GPU,
+  so wired and compressor pages matter more than the headline "used" number.
+* **Disk** — free space on `/`, where model blobs and swap live.
+
+Exit codes make it usable from cron or a `launchd` watchdog:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | healthy, warnings at most (`--strict` makes warnings fail) |
+| `1` | at least one check failed |
+| `2` | usage error, or a `--fixture` directory that cannot be read |
+
+`--json` emits the same content for a dashboard or a log file. `--exit-zero` reports without
+ever failing the caller.
+
+---
+
+## `macops governor`
+
+Local models on Apple Silicon compete with the OS for one pool of memory. The governor turns
+that into arithmetic you can put in a script.
+
+```console
+$ macops governor plan --model qwen2.5:7b-instruct-q4_k_m \
+      --layers 28 --kv-heads 4 --head-dim 128 --ctx 8192 --env
+Model    qwen2.5:7b-instruct-q4_k_m  (7B params, q4_k_m, context 8192)
+  weights       4.15 GiB
+  kv cache    448.00 MiB
+  need          4.59 GiB
+Memory
+  total        32.00 GiB
+  used         12.24 GiB
+  reserve       8.00 GiB  (25% of total, min 6.00 GiB)
+  available    11.76 GiB
+Verdict  ALLOW - fits inside the headroom with 7.17 GiB to spare
+Spare    7.17 GiB left after loading
+Notes
+  - room for up to 2 copies of this model in memory at once
+  - OLLAMA_FLASH_ATTENTION=1 requires a model that supports it
+
+export OLLAMA_KEEP_ALIVE="10m"
+export OLLAMA_MAX_LOADED_MODELS="2"
+export OLLAMA_NUM_PARALLEL="1"
+export OLLAMA_FLASH_ATTENTION="1"
+export OLLAMA_KV_CACHE_TYPE="f16"
+```
+
+### The arithmetic
+
+* **Weights** — `params × bits_per_weight ÷ 8`, plus 5% runtime overhead. Bits per weight come
+  from a table of GGUF quantisations (`f16` 16, `q8_0` 8.5, `q4_k_m` 4.85, `q3_k_m` 3.91, …),
+  including the per-block scales those formats store.
+* **KV cache** — `2 × layers × kv_heads × head_dim × ctx × element_size`. `kv_heads`, not
+  attention heads: grouped-query models are the norm now, and using the wrong one overestimates
+  by 4–8×. Pass the model architecture, or the plan says the KV cache is excluded.
+* **Reserve** — the larger of `--reserve` (default 25% of RAM) and `--os-floor-gb` (default 6).
+  Memory inside the reserve is never handed to a model, whatever the model wants.
+
+Verdicts and what to do about them:
+
+| Verdict | Exit code | Meaning |
+| --- | --- | --- |
+| `ALLOW` | 0 | fits inside the headroom with room to spare |
+| `TIGHT` | 0 | fits, but under 10% of the headroom would remain — `q8_0` KV cache, short keep-alive |
+| `WAIT` | 3 | would only fit by eating the reserve; unload something first |
+| `REJECT` | 4 | does not fit in unallocated memory at all |
+
+`macops governor check --need-gb 12` runs the same comparison for a workload that is not an
+Ollama model. Omit `--total-gb`/`--used-gb` and the numbers are read from the running machine.
+
+---
+
+## `macops launchd`
+
+Plists fail silently. This validates the traps first, then renders:
+
+```console
+$ macops launchd validate examples/launchd/macops-healthcheck.json
+dev.example.macops-healthcheck: valid (~/Library/LaunchAgents/dev.example.macops-healthcheck.plist)
+
+$ macops launchd render examples/launchd/macops-healthcheck.json --out /tmp/job.plist
+wrote /tmp/job.plist
+macops: install path ~/Library/LaunchAgents/dev.example.macops-healthcheck.plist
+macops: load with: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.example.macops-healthcheck.plist
+```
+
+**Nothing is installed or loaded.** You copy the plist into place and run the `launchctl` line
+it prints, so the change stays yours.
+
+Errors (block rendering): reserved `com.apple.` labels, relative program paths, `KeepAlive`
+together with `StartInterval`, `~` in any path, template placeholders, out-of-range calendar
+keys, invalid environment variable names, system daemons working inside a user home.
+
+Warnings (still rendered): missing log paths, log files in `/tmp`, stdout and stderr sharing
+one file, `KeepAlive` with a calendar schedule, intervals under 10 s, a label without a dot.
+
+Start from a complete example:
+
+```bash
+macops launchd example --domain user > my-job.json
+$EDITOR my-job.json
+macops launchd validate my-job.json
+```
+
+---
+
+## Fixtures
+
+Every probe is text parsing behind a swappable command runner, and all output formats are
+recorded in `examples/fixtures/`. That is how the tests run on Linux and how you can reproduce a
+report from a machine you cannot reach right now:
+
+```bash
+macops doctor --fixture examples/fixtures
+macops governor plan --fixture examples/fixtures --model llama3.1:8b
+```
+
+To capture a real machine, save the output of the same commands into a directory with those file
+names (`pmset -g custom`, `vm_stat`, `df -kP /`, `sysctl -n hw.memsize`, …) plus a
+`platform.txt` containing `darwin`.
+
+---
+
+## Safety and scope
+
+* `doctor` only reads: `pmset -g custom`, `socketfilterfw --getglobalstate`,
+  `systemsetup -getremotelogin`, `netstat`, `df`, `vm_stat`, `sysctl`, `sw_vers`. Nothing is
+  changed and no file is written.
+* `launchd` renders a file; it never writes to `/Library` or `~/Library`, never calls
+  `launchctl`, and never runs as root.
+* `governor` is pure arithmetic except when it reads `hw.memsize` and `vm_stat`.
+
+Known limits: the parsers follow macOS 13–15 output. Apple is not involved in this project and
+has not endorsed it; `pmset`, `launchd` and Ollama are their owners' products. Memory estimates
+are estimates — treat `ALLOW` as "worth trying under load", not a guarantee, and watch `vm_stat`
+while a model is actually serving.
+
+---
+
+## 한국어 안내
+
+**헤드리스 Apple Silicon 맥(맥미니·맥스튜디오)을 서버처럼 쓰기 위한 도구입니다.**
+
+설치:
+
+```bash
+python3 -m pip install --user .
+```
+
+세 가지 명령:
+
+* `macops doctor` — 절전 설정(`pmset`), 방화벽, SSH/VNC 포트, 통합 메모리 압박, 디스크 여유를
+  점검합니다. 읽기 전용이고, 실패가 있으면 종료 코드 1을 돌려줍니다.
+* `macops governor` — 로컬 LLM(예: Ollama) 한 개가 메모리에 들어가는지 계산하고
+  `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_LOADED_MODELS`, `OLLAMA_KV_CACHE_TYPE` 같은 환경변수를
+  판정에 맞춰 출력합니다. `--env`를 붙이면 `export` 줄로 나옵니다.
+* `macops launchd` — JSON 작업 설명을 검증한 뒤 `.plist`로 렌더링합니다. 설치는 하지 않으므로,
+  출력된 경로에 복사하고 안내되는 `launchctl bootstrap` 명령을 직접 실행하면 됩니다.
+
+맥이 없거나 원격지 맥의 상태를 재현하려면 `--fixture examples/fixtures`를 붙이면 됩니다.
+자세한 사용법은 위 영문 절을 참고하세요.
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). A new diagnostic
+check needs a parser test, a threshold test and a fixture update, and CI runs a public-safety
+scan on every push: no credentials, private addresses, e-mail addresses or personal paths.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

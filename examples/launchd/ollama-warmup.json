@@ -1,0 +1,17 @@
+{
+  "label": "dev.example.ollama-warmup",
+  "program": "/opt/homebrew/bin/ollama",
+  "args": ["run", "qwen2.5:7b-instruct-q4_k_m", "hello"],
+  "domain": "user",
+  "run_at_load": true,
+  "start_calendar": { "Hour": 7, "Minute": 30 },
+  "stdout_path": "/usr/local/var/log/macops/ollama-warmup.log",
+  "stderr_path": "/usr/local/var/log/macops/ollama-warmup.err",
+  "environment": {
+    "OLLAMA_KEEP_ALIVE": "10m",
+    "PATH": "/opt/homebrew/bin:/usr/bin:/bin"
+  },
+  "nice": 5,
+  "low_priority_io": true,
+  "process_type": "Background"
+}

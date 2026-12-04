@@ -1,0 +1,17 @@
+{
+  "label": "dev.example.macops-healthcheck",
+  "program": "/opt/homebrew/bin/macops",
+  "args": ["doctor", "--json", "--exit-zero"],
+  "domain": "user",
+  "run_at_load": true,
+  "start_calendar": [
+    { "Hour": 8, "Minute": 15 },
+    { "Hour": 20, "Minute": 15 }
+  ],
+  "stdout_path": "/usr/local/var/log/macops/healthcheck.log",
+  "stderr_path": "/usr/local/var/log/macops/healthcheck.err",
+  "environment": {
+    "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+  },
+  "process_type": "Background"
+}
