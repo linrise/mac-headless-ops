@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 pytest            # unit tests, no macOS required
 ruff check .      # lint
 ruff format .     # formatting (CI checks this)
-python tools/public_safe.py --root .
+python tools/public_safe.py --root .   # or: macops sanitize --root .
 ```
 
 Everything runs on Linux: probes are text parsing behind `CommandRunner`, and recorded macOS
@@ -53,7 +53,9 @@ macops governor plan --model llama3.1:8b
 
 This repository is public and `tools/public_safe.py` runs on every push. It rejects credentials,
 private/CGNAT IPv6 and IPv4 addresses, tunnel hostnames, e-mail addresses, absolute user-home
-paths, Korean phone numbers and resident registration numbers.
+paths, Korean phone numbers and resident registration numbers. `macops sanitize` runs the same
+rules from the installed package, and `macops sanitize --install-hook` runs them before every
+push.
 
 Test only with documentation ranges (`198.51.100.0/24`, `203.0.113.0/24`) or loopback, and never
 paste real `pmset`/`netstat` output that contains a machine name you would rather not publish.

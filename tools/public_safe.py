@@ -11,7 +11,10 @@ cached, so the checks below run in CI on every push and pull request:
 * a project denylist - extra literal terms supplied by the caller, so a fork
   without the list still gets the generic checks
 
-Usage::
+The rules live in ``mac_headless_ops.sanitize``, which ``macops sanitize`` uses
+for a local run and for the optional pre-push hook, so the gate and the command
+can never drift apart. This script only adds ``src/`` to ``sys.path``; it needs
+no install step::
 
     python tools/public_safe.py --root .
     python tools/public_safe.py --root . --denylist .git/public-safe-terms
@@ -23,210 +26,35 @@ ignored. Terms are matched case-insensitively as plain substrings.
 from __future__ import annotations
 
 import argparse
-import re
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
-SKIP_DIRS = {
-    ".git",
-    ".hg",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".tox",
-    ".venv",
-    "__pycache__",
-    "build",
-    "dist",
-    "htmlcov",
-    "node_modules",
-    "venv",
-}
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
 
-MAX_BYTES = 2 * 1024 * 1024
+try:
+    from mac_headless_ops.sanitize import (  # noqa: E402
+        RULES,
+        Finding,
+        load_denylist,
+        scan_text,
+        scan_tree,
+    )
+except ModuleNotFoundError as exc:  # pragma: no cover - only outside a checkout
+    raise SystemExit(
+        f"public_safe: cannot import mac_headless_ops ({exc}); "
+        "run this script from a checkout of this repository, or install the package"
+    ) from exc
 
-#: (rule id, compiled pattern, human readable description)
-RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
-    (
-        "email",
-        re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}"),
-        "email address",
-    ),
-    (
-        "private-ipv4",
-        re.compile(
-            r"\b(?:"
-            r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
-            r"|192\.168\.\d{1,3}\.\d{1,3}"
-            r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
-            r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}"
-            r")\b"
-        ),
-        "private, CGNAT or mesh VPN IPv4 address",
-    ),
-    (
-        "ipv6-ula",
-        re.compile(r"\b(?:fe80|f[cd][0-9a-f]{2}):[0-9a-f:]{2,}", re.IGNORECASE),
-        "IPv6 link-local or unique-local address",
-    ),
-    (
-        "token",
-        re.compile(
-            r"(?:"
-            r"gh[pousr]_[A-Za-z0-9]{20,}"
-            r"|github[_]pat_[A-Za-z0-9_]{20,}"
-            r"|sk-[A-Za-z0-9]{20,}"
-            r"|xox[abposr]-[A-Za-z0-9-]{10,}"
-            r"|AKIA[0-9A-Z]{16}"
-            r"|AIza[0-9A-Za-z_-]{30,}"
-            r"|glpat-[A-Za-z0-9_-]{20,}"
-            r")"
-        ),
-        "credential-shaped token",
-    ),
-    (
-        "private-key",
-        re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
-        "private key block",
-    ),
-    (
-        "tunnel-host",
-        re.compile(
-            r"(?:[A-Za-z0-9-]+\.)*(?:"
-            r"trycloudflare\.com"
-            r"|ngrok(?:-free)?\.(?:io|app)"
-            r"|loca\.lt"
-            r"|serveo\.net"
-            r"|localhost\.run"
-            r")"
-        ),
-        "public tunnel hostname",
-    ),
-    (
-        "home-path",
-        re.compile(r"(?<![\w-])/Users/[A-Za-z0-9._-]+/"),
-        "absolute user home path",
-    ),
-    (
-        "phone-kr",
-        re.compile(r"(?<![\d-])01[016789]-?\d{3,4}-?\d{4}(?![\d-])"),
-        "Korean mobile phone number",
-    ),
-    (
-        "rrn-kr",
-        re.compile(r"(?<![\d-])\d{6}-[1-4]\d{6}(?![\d-])"),
-        "Korean resident registration number",
-    ),
-)
-
-
-@dataclass(frozen=True)
-class Finding:
-    path: str
-    line: int
-    rule: str
-    message: str
-    excerpt: str
-
-    def __str__(self) -> str:
-        return f"{self.path}:{self.line}: {self.rule}: {self.message} [{self.excerpt}]"
-
-
-def load_denylist(path: str | Path | None) -> tuple[str, ...]:
-    """Read one term per line; ``#`` starts a comment."""
-    if path is None:
-        return ()
-    terms: list[str] = []
-    for raw_line in Path(path).read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        terms.append(line)
-    return tuple(terms)
-
-
-def iter_files(root: Path):
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        parts = path.relative_to(root).parts
-        if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in parts):
-            continue
-        yield path
-
-
-def read_text(path: Path) -> str | None:
-    try:
-        if path.stat().st_size > MAX_BYTES:
-            return None
-        data = path.read_bytes()
-    except OSError:
-        return None
-    if b"\x00" in data:
-        return None
-    return data.decode("utf-8", "ignore")
-
-
-def _excerpt(line: str, start: int, end: int, width: int = 24) -> str:
-    """Show where the match sits without echoing its value.
-
-    CI logs of a public repository are public too, so the matched span is
-    replaced by ``***``: the reader learns the location, not the secret.
-    """
-    left = max(0, start - width)
-    right = min(len(line), end + width)
-    before = line[left:start]
-    after = line[end:right]
-    prefix = "..." if left > 0 else ""
-    suffix = "..." if right < len(line) else ""
-    return f"{prefix}{before.strip()}***{after.strip()}{suffix}"
-
-
-def scan_text(
-    text: str,
-    path: str = "<string>",
-    denylist: tuple[str, ...] = (),
-) -> list[Finding]:
-    findings: list[Finding] = []
-    lowered_terms = [(term.lower(), term) for term in denylist]
-    for number, line in enumerate(text.splitlines(), start=1):
-        for rule, pattern, message in RULES:
-            for match in pattern.finditer(line):
-                findings.append(
-                    Finding(
-                        path=path,
-                        line=number,
-                        rule=rule,
-                        message=message,
-                        excerpt=_excerpt(line, match.start(), match.end()),
-                    )
-                )
-        lowered = line.lower()
-        for term_lower, term in lowered_terms:
-            index = lowered.find(term_lower)
-            if index >= 0:
-                findings.append(
-                    Finding(
-                        path=path,
-                        line=number,
-                        rule="denylist",
-                        message="reserved project term",
-                        excerpt=_excerpt(line, index, index + len(term)),
-                    )
-                )
-    return findings
-
-
-def scan_tree(root: str | Path, denylist: tuple[str, ...] = ()) -> list[Finding]:
-    root_path = Path(root)
-    findings: list[Finding] = []
-    for path in iter_files(root_path):
-        text = read_text(path)
-        if text is None:
-            continue
-        findings.extend(scan_text(text, path=str(path.relative_to(root_path)), denylist=denylist))
-    return findings
+__all__ = [
+    "RULES",
+    "Finding",
+    "load_denylist",
+    "main",
+    "scan_text",
+    "scan_tree",
+]
 
 
 def main(argv: list[str] | None = None) -> int:
