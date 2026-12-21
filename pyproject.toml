@@ -53,7 +53,7 @@ Issues = "https://github.com/linrise/mac-headless-ops/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mac_headless_ops = ["py.typed"]
+mac_headless_ops = ["py.typed", "demo_fixtures/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

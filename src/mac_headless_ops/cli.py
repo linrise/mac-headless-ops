@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .demo import render_demo
 from .doctor import run_doctor
 from .governor import Policy, estimate_model, plan_model, plan_need, read_memory
 from .launchd import JobSpec, SpecError, errors_only, example_spec, validate
@@ -39,6 +40,16 @@ def _runner(args: argparse.Namespace) -> CommandRunner:
 
 def _platform(runner: CommandRunner) -> str:
     return getattr(runner, "platform", None) or sys.platform
+
+
+# ---------------------------------------------------------------------------
+# demo
+# ---------------------------------------------------------------------------
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    print(render_demo(), end="")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -298,13 +309,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
         description="Operate a headless Apple Silicon Mac: diagnostics, local LLM memory "
-        "budgeting, launchd job generation and a pre-push secret scan.",
+        "budgeting, launchd job generation, a pre-push secret scan and a synthetic demo.",
         epilog="Every command is read-only unless it writes a file you name with --out, "
         "or the pre-push hook you ask for with --install-hook.",
     )
     parser.add_argument("--version", action="version", version=f"{PROG} {__version__}")
 
     subparsers = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    demo = subparsers.add_parser(
+        "demo",
+        help="run a 30-second tour of every command on synthetic data",
+        description="Replays bundled fixtures, a made-up 32 GiB machine and a sample tree built "
+        "in a temporary directory. Nothing on this machine is probed and nothing is "
+        "written outside that directory.",
+    )
+    demo.set_defaults(func=cmd_demo)
 
     doctor = subparsers.add_parser(
         "doctor",
