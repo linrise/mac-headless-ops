@@ -6,6 +6,7 @@ budget unified memory for local LLMs, and generate `launchd` jobs that load the 
 [![CI](https://github.com/linrise/mac-headless-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/linrise/mac-headless-ops/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/linrise/mac-headless-ops)
 
 A Mac mini or Mac Studio left in a cupboard is a great little server — until it idles itself
 to sleep, or a 14B model quietly pushes the whole machine into swap and SSH stops answering.
@@ -17,10 +18,103 @@ This tool covers the three things that actually break:
 | `macops governor` | Does this model fit, and which `OLLAMA_*` values make it fit? |
 | `macops launchd` | Will this scheduled job actually load? |
 | `macops sanitize` | Is anything in this tree too private to push? |
+| `macops demo` | What do all of these look like on synthetic data? |
 
 Everything is **read-only** except a plist you explicitly ask it to write, the local
 `pre-push` hook you explicitly ask it to install, and the package has **no runtime
 dependencies** beyond the Python standard library.
+
+---
+
+## Quick demo (30 seconds, synthetic data)
+
+No Mac yet? `macops demo` replays a recorded Mac mini, a made-up 32 GiB machine and a sample
+tree with deliberately fake leaks. It never probes the host and cleans up after itself.
+
+![macops demo terminal recording](docs/demo.gif)
+
+<details>
+<summary>Text version of the same output</summary>
+
+<!-- macops-demo:start -->
+```console
+$ macops demo
+macops demo  (synthetic data only: nothing on this machine is probed)
+
+[1/4] doctor - will a headless Mac stay reachable?
+macops doctor  (macOS 14.6.1 on Apple M1 Pro)
+
+OK    platform             macOS 14.6.1
+OK    power.sleep          idle sleep is disabled, the machine stays awake on AC power
+OK    power.wake-on-lan    wake for network access is enabled
+OK    power.autorestart    the machine restarts automatically after a power failure
+OK    firewall.state       the application firewall is on
+OK    access.remote-login  Remote Login is enabled
+OK    access.ssh-port      listening on tcp/22: * (all interfaces)
+OK    access.vnc-port      listening on tcp/5900: *
+OK    memory.pressure      19.76 GiB available of 32.00 GiB (62%); wired 3.61 GiB, compressor 764.06 MiB
+OK    memory.swap          no swap in use
+OK    disk.root            192.02 GiB free of 460.43 GiB on / (42% of the volume)
+
+Summary: 11 ok, 0 warn, 0 fail, 0 skip
+
+[2/4] governor - does a 7B model fit in 32 GiB?
+Model    qwen2.5:7b-instruct-q4_k_m  (7B params, q4_k_m, context 8192)
+  weights       4.15 GiB
+  kv cache    448.00 MiB
+  need          4.59 GiB
+Memory
+  total        32.00 GiB
+  used         12.00 GiB
+  reserve       8.00 GiB  (25% of total, min 6.00 GiB)
+  available    12.00 GiB
+Verdict  ALLOW - fits inside the headroom with 7.41 GiB to spare
+Spare    7.41 GiB left after loading
+Notes
+  - room for up to 2 copies of this model in memory at once
+  - OLLAMA_FLASH_ATTENTION=1 requires a model that supports it
+
+export OLLAMA_KEEP_ALIVE="10m"
+export OLLAMA_MAX_LOADED_MODELS="2"
+export OLLAMA_NUM_PARALLEL="1"
+export OLLAMA_FLASH_ATTENTION="1"
+export OLLAMA_KV_CACHE_TYPE="f16"
+
+[3/4] launchd - will this scheduled job load?
+dev.example.macops-healthcheck: valid (~/Library/LaunchAgents/dev.example.macops-healthcheck.plist)
+
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>Label</key>
+	<string>dev.example.macops-healthcheck</string>
+	<key>ProcessType</key>
+... 23 more line(s); `macops launchd render` writes the full plist
+
+[4/4] sanitize - is anything here too private to push?
+macops sanitize  (tree: <demo>, 2 files)
+
+FAIL  notes/deploy.md:3  token         credential-shaped token  [token =***]
+FAIL  notes/deploy.md:4  private-ipv4  private, CGNAT or mesh VPN IPv4 address  [host is***]
+FAIL  notes/deploy.md:5  email         email address  [mail***]
+FAIL  notes/deploy.md:6  phone-kr      Korean mobile phone number  [call***]
+
+Summary: 4 finding(s) in 2 file(s)  (email 1, phone-kr 1, private-ipv4 1, token 1)
+
+Demo finished: 4/4 commands ran on synthetic data. Run `macops <command> --help` for the real thing.
+```
+<!-- macops-demo:end -->
+
+</details>
+
+Prefer a browser? [Open in GitHub Codespaces](https://codespaces.new/linrise/mac-headless-ops) —
+the dev container installs the package and runs `macops demo` when it opens.
 
 ---
 
@@ -39,7 +133,7 @@ also exercised on Linux through recorded fixtures (see [Fixtures](#fixtures)).
 
 ## `macops doctor`
 
-Ten checks, no configuration, no root required for most of them:
+Eleven checks, no configuration, no root required for most of them:
 
 ```console
 $ macops doctor
@@ -57,7 +151,7 @@ OK    memory.pressure      19.76 GiB available of 32.00 GiB (62%); wired 3.61 Gi
 OK    memory.swap          no swap in use
 OK    disk.root            192.02 GiB free of 460.43 GiB on / (42% of the volume)
 
-Summary: 10 ok, 0 warn, 0 fail, 1 skip
+Summary: 11 ok, 0 warn, 0 fail, 0 skip
 ```
 
 What it looks at:
@@ -259,6 +353,8 @@ names (`pmset -g custom`, `vm_stat`, `df -kP /`, `sysctl -n hw.memsize`, …) pl
 * `governor` is pure arithmetic except when it reads `hw.memsize` and `vm_stat`.
 * `sanitize` only reads the files it reports on. It writes one file in one case: the
   `pre-push` hook, and only when you pass `--install-hook`.
+* `demo` probes nothing: it replays bundled fixtures, does arithmetic on round numbers and
+  scans a sample tree created and deleted inside a temporary directory.
 
 Known limits: the parsers follow macOS 13–15 output. Apple is not involved in this project and
 has not endorsed it; `pmset`, `launchd` and Ollama are their owners' products. Memory estimates
@@ -289,6 +385,9 @@ python3 -m pip install --user .
 * `macops sanitize` — 토큰·개인키·사설망 주소·이메일·전화번호 같은 값이 섞였는지 작업 트리나
   스테이징된 내용을 검사합니다. 찾은 값은 `***`로 가려서 보여주고, 있으면 종료 코드 1입니다.
   `--install-hook`으로 `pre-push` 훅을 설치하면 push 전에 자동으로 검사합니다.
+* `macops demo` — 맥이 없어도 네 명령을 합성 데이터로 30초 동안 시연합니다. 이 기기는
+  읽지도 바꾸지도 않으며, 임시 폴더는 끝나면 지웁니다. GitHub Codespaces(개발 컨테이너)에서
+  열면 설치와 `macops demo`가 자동으로 실행됩니다.
 
 맥이 없거나 원격지 맥의 상태를 재현하려면 `--fixture examples/fixtures`를 붙이면 됩니다.
 자세한 사용법은 위 영문 절을 참고하세요.
@@ -300,6 +399,10 @@ python3 -m pip install --user .
 Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). A new diagnostic
 check needs a parser test, a threshold test and a fixture update, and CI runs a public-safety
 scan on every push: no credentials, private addresses, e-mail addresses or personal paths.
+
+## Changelog
+
+Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
