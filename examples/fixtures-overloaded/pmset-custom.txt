@@ -1,0 +1,27 @@
+Battery Power:
+ lidwake              1
+ lowpowermode         0
+ standbydelayhigh     86400
+ standby              1
+ halfdim              1
+ hibernatefile        /var/vm/sleepimage
+ displaysleep         10
+ sleep                10
+ tcpkeepalive         1
+ powernap             0
+ acwake               0
+
+AC Power:
+ lidwake              1
+ lowpowermode         0
+ standbydelayhigh     86400
+ standby              1
+ halfdim              1
+ hibernatefile        /var/vm/sleepimage
+ displaysleep         0
+ sleep                0
+ tcpkeepalive         1
+ powernap             0
+ disksleep            10
+ womp                 1
+ autorestart          1

@@ -47,6 +47,7 @@ macops = "mac_headless_ops.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/linrise/mac-headless-ops"
+Demo = "https://linrise.github.io/mac-headless-ops/"
 Issues = "https://github.com/linrise/mac-headless-ops/issues"
 
 [tool.setuptools.packages.find]
