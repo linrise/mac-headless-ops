@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Pages static demo (`docs/index.html`, `docs/assets/`): a browser-only dashboard that
+  renders `macops doctor --json` reports for three synthetic machines (healthy, sleepy,
+  overloaded) or any pasted report, and a client-side `macops sanitize` paste scanner that
+  mirrors the CLI rules and masks every match. No third-party requests, no uploads.
+- Two more synthetic fixture sets, `examples/fixtures-sleepy/` (power, firewall, VNC and
+  memory warnings) and `examples/fixtures-overloaded/` (memory, swap and disk failures), used
+  by the static demo and runnable with `macops doctor --fixture DIR`.
+
 ## [0.1.0] - 2026-12-21
 
 First public release.

@@ -1,0 +1,6 @@
+Filesystem     1024-blocks      Used  Available Capacity  Mounted on
+/dev/disk3s1s1   482797652 281453140  201344512    58%     /
+devfs                 336       336          0   100%     /dev
+/dev/disk3s6     482797652      4096  201344512     1%     /System/Volumes/VM
+/dev/disk3s2     482797652    612345  201344512     1%     /System/Volumes/Preboot
+map auto_home            0         0          0   100%     /System/Volumes/Data/home

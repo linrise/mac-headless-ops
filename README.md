@@ -113,8 +113,15 @@ Demo finished: 4/4 commands ran on synthetic data. Run `macops <command> --help`
 
 </details>
 
-Prefer a browser? [Open in GitHub Codespaces](https://codespaces.new/linrise/mac-headless-ops) —
-the dev container installs the package and runs `macops demo` when it opens.
+Prefer a browser?
+
+* [Open the static demo on GitHub Pages](https://linrise.github.io/mac-headless-ops/) — a
+  browser-only `macops doctor --json` dashboard (three synthetic Mac minis, or paste your own
+  report) and a client-side `macops sanitize` paste scanner that runs the same rules as the
+  CLI and masks every match. Everything is synthetic, and nothing you paste leaves the page.
+  Source: [`docs/index.html`](docs/index.html).
+* [Open in GitHub Codespaces](https://codespaces.new/linrise/mac-headless-ops) — the dev
+  container installs the package and runs `macops demo` when it opens.
 
 ---
 
@@ -341,6 +348,15 @@ To capture a real machine, save the output of the same commands into a directory
 names (`pmset -g custom`, `vm_stat`, `df -kP /`, `sysctl -n hw.memsize`, …) plus a
 `platform.txt` containing `darwin`.
 
+Two more synthetic machines back the scenarios on the [static demo](https://linrise.github.io/mac-headless-ops/):
+`examples/fixtures-sleepy/` trips the power, firewall, VNC and memory warnings, and
+`examples/fixtures-overloaded/` fails on memory, swap and disk.
+
+```bash
+macops doctor --fixture examples/fixtures-sleepy
+macops doctor --fixture examples/fixtures-overloaded
+```
+
 ---
 
 ## Safety and scope
@@ -388,6 +404,10 @@ python3 -m pip install --user .
 * `macops demo` — 맥이 없어도 네 명령을 합성 데이터로 30초 동안 시연합니다. 이 기기는
   읽지도 바꾸지도 않으며, 임시 폴더는 끝나면 지웁니다. GitHub Codespaces(개발 컨테이너)에서
   열면 설치와 `macops demo`가 자동으로 실행됩니다.
+
+맥이 없어도 브라우저에서 바로 볼 수 있습니다: <https://linrise.github.io/mac-headless-ops/> —
+합성 목업 데이터로 `macops doctor --json` 대시보드와 붙여넣기 `macops sanitize` 검사를 돌려
+보는 정적 페이지입니다(모든 처리는 브라우저 안에서만 일어나고 업로드하지 않습니다).
 
 맥이 없거나 원격지 맥의 상태를 재현하려면 `--fixture examples/fixtures`를 붙이면 됩니다.
 자세한 사용법은 위 영문 절을 참고하세요.

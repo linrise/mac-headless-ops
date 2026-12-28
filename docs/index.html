@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mac-headless-ops — static demo</title>
+  <meta name="description" content="Browser-only demo of mac-headless-ops: a macops doctor --json dashboard and a client-side macops sanitize paste scanner. 100% synthetic data, nothing is uploaded.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <link rel="stylesheet" href="assets/demo.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <p class="eyebrow">static demo · github pages</p>
+      <h1>mac-headless-ops</h1>
+      <p class="lede">Operate a headless Apple Silicon Mac like a server. This page is a browser-only preview of two commands — <code>macops doctor --json</code> and <code>macops sanitize</code>.</p>
+      <p class="note">Everything below runs locally in this page on synthetic data. Nothing is uploaded, and no command touches your machine.</p>
+      <nav class="nav" aria-label="Page sections">
+        <a href="#doctor">1 · Doctor dashboard</a>
+        <a href="#sanitize">2 · Sanitize scanner</a>
+        <a href="https://github.com/linrise/mac-headless-ops">Source on GitHub →</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <noscript>
+      <p class="note">This demo needs JavaScript to render the synthetic reports. The same output is available from the CLI: <code>macops demo</code>.</p>
+    </noscript>
+
+    <section id="doctor" aria-labelledby="doctor-title">
+      <div class="section-head">
+        <h2 id="doctor-title"><span class="num">1</span> <code>macops doctor --json</code> dashboard</h2>
+        <p>Pick one of the three synthetic Mac minis below, or paste the JSON printed by <code>macops doctor --json</code> on your own machine. The page only renders what you paste; it is never sent anywhere.</p>
+      </div>
+
+      <div class="scenarios" role="group" aria-label="Synthetic doctor scenarios">
+        <button type="button" class="scenario" data-scenario="healthy" aria-pressed="true">
+          <span class="scenario-name">Healthy Mac mini</span>
+          <span class="scenario-sub">recorded fixtures · 11 ok · exit 0</span>
+        </button>
+        <button type="button" class="scenario" data-scenario="sleepy" aria-pressed="false">
+          <span class="scenario-name">Sleepy Mac mini</span>
+          <span class="scenario-sub">6 warn · exit 0</span>
+        </button>
+        <button type="button" class="scenario" data-scenario="overloaded" aria-pressed="false">
+          <span class="scenario-name">Overloaded Mac mini</span>
+          <span class="scenario-sub">3 fail · exit 1</span>
+        </button>
+      </div>
+
+      <div id="doctor-summary" class="summary" aria-live="polite"></div>
+      <ol id="doctor-checks" class="checks"></ol>
+
+      <details class="panel">
+        <summary>Paste your own <code>macops doctor --json</code></summary>
+        <label class="field-label" for="doctor-json-input">JSON output</label>
+        <textarea id="doctor-json-input" spellcheck="false" placeholder='{"tool": "macops", "checks": [ ... ]}'></textarea>
+        <div class="row">
+          <button type="button" id="doctor-json-run" class="btn primary">Render report</button>
+          <button type="button" id="doctor-json-clear" class="btn">Clear</button>
+          <span id="doctor-json-error" class="error" role="alert"></span>
+        </div>
+        <p class="fineprint">Generate it with <code>macops doctor --json</code>. Remove anything private first — the scanner below can check text before you share it.</p>
+      </details>
+
+      <details class="panel">
+        <summary>Raw JSON of the current report</summary>
+        <pre id="doctor-raw" class="raw"></pre>
+      </details>
+    </section>
+
+    <section id="sanitize" aria-labelledby="sanitize-title">
+      <div class="section-head">
+        <h2 id="sanitize-title"><span class="num">2</span> <code>macops sanitize</code> paste scanner</h2>
+        <p>Paste a file, a README or a commit message. The same rules the CLI applies run here in your browser — credentials, private, CGNAT and IPv6 unique-local addresses, tunnel hostnames, e-mail addresses, home paths, Korean phone and resident-registration numbers, plus any extra terms you list. Matched values are masked in the report.</p>
+      </div>
+
+      <div class="scanner">
+        <label class="field-label" for="sanitize-input">Text to scan</label>
+        <textarea id="sanitize-input" spellcheck="false" placeholder="Paste text here, or press Load synthetic sample..."></textarea>
+
+        <details class="panel nested">
+          <summary>Extra denylist terms (optional, one per line)</summary>
+          <textarea id="sanitize-denylist" spellcheck="false" placeholder="my-project-term&#10;# blank lines and # comments are ignored"></textarea>
+        </details>
+
+        <div class="row">
+          <button type="button" id="sanitize-run" class="btn primary">Scan</button>
+          <button type="button" id="sanitize-sample" class="btn">Load synthetic sample</button>
+          <button type="button" id="sanitize-clear" class="btn">Clear</button>
+        </div>
+
+        <div id="sanitize-result" aria-live="polite">
+          <div id="sanitize-summary" class="summary"></div>
+          <pre id="sanitize-output" class="raw"></pre>
+        </div>
+      </div>
+
+      <h3>Rule reference</h3>
+      <ul id="sanitize-rules" class="rules"></ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p><strong>mac-headless-ops</strong> · MIT licensed · <a href="https://github.com/linrise/mac-headless-ops">github.com/linrise/mac-headless-ops</a> · <a href="https://github.com/linrise/mac-headless-ops/releases/tag/v0.1.0">v0.1.0</a></p>
+      <p class="fineprint">This page is static HTML, CSS and JavaScript with no third-party requests. All sample data is synthetic. Not affiliated with Apple.</p>
+    </div>
+  </footer>
+
+  <script type="application/json" id="macops-doctor-samples">
+{
+  "healthy": {
+    "tool": "macops",
+    "version": "0.1.0",
+    "generated_at": "2026-12-21T00:15:00+00:00",
+    "platform": "macOS 14.6.1",
+    "hardware": "Apple M1 Pro",
+    "summary": {
+      "ok": 11,
+      "warn": 0,
+      "fail": 0,
+      "skip": 0
+    },
+    "worst": "ok",
+    "exit_code": 0,
+    "checks": [
+      {
+        "id": "platform",
+        "title": "Host platform",
+        "status": "ok",
+        "detail": "macOS 14.6.1",
+        "data": {
+          "version": "14.6.1",
+          "cpu": "Apple M1 Pro"
+        }
+      },
+      {
+        "id": "power.sleep",
+        "title": "AC idle sleep",
+        "status": "ok",
+        "detail": "idle sleep is disabled, the machine stays awake on AC power",
+        "data": {
+          "minutes": 0
+        }
+      },
+      {
+        "id": "power.wake-on-lan",
+        "title": "Wake on LAN",
+        "status": "ok",
+        "detail": "wake for network access is enabled",
+        "data": {
+          "enabled": true
+        }
+      },
+      {
+        "id": "power.autorestart",
+        "title": "Restart after power loss",
+        "status": "ok",
+        "detail": "the machine restarts automatically after a power failure",
+        "data": {
+          "enabled": true
+        }
+      },
+      {
+        "id": "firewall.state",
+        "title": "Application firewall",
+        "status": "ok",
+        "detail": "the application firewall is on"
+      },
+      {
+        "id": "access.remote-login",
+        "title": "Remote Login (SSH)",
+        "status": "ok",
+        "detail": "Remote Login is enabled"
+      },
+      {
+        "id": "access.ssh-port",
+        "title": "SSH listener",
+        "status": "ok",
+        "detail": "listening on tcp/22: * (all interfaces)",
+        "data": {
+          "addresses": [
+            "*"
+          ],
+          "all_interfaces": true
+        }
+      },
+      {
+        "id": "access.vnc-port",
+        "title": "Screen Sharing (VNC)",
+        "status": "ok",
+        "detail": "listening on tcp/5900: *",
+        "data": {
+          "addresses": [
+            "*"
+          ]
+        }
+      },
+      {
+        "id": "memory.pressure",
+        "title": "Unified memory pressure",
+        "status": "ok",
+        "detail": "19.76 GiB available of 32.00 GiB (62%); wired 3.61 GiB, compressor 764.06 MiB",
+        "data": {
+          "available_bytes": 21213806592,
+          "total_bytes": 34359738368,
+          "available_ratio": 0.6174,
+          "wired_bytes": 3879550976,
+          "compressed_bytes": 801177600
+        }
+      },
+      {
+        "id": "memory.swap",
+        "title": "Swap usage",
+        "status": "ok",
+        "detail": "no swap in use",
+        "data": {
+          "used_bytes": 0,
+          "total_bytes": 2147483648
+        }
+      },
+      {
+        "id": "disk.root",
+        "title": "Disk headroom (/)",
+        "status": "ok",
+        "detail": "192.02 GiB free of 460.43 GiB on / (42% of the volume)",
+        "data": {
+          "available_bytes": 206176780288,
+          "total_bytes": 494384795648,
+          "available_ratio": 0.417,
+          "mount": "/"
+        }
+      }
+    ]
+  },
+  "sleepy": {
+    "tool": "macops",
+    "version": "0.1.0",
+    "generated_at": "2026-12-21T00:15:00+00:00",
+    "platform": "macOS 14.6.1",
+    "hardware": "Apple M1 Pro",
+    "summary": {
+      "ok": 5,
+      "warn": 6,
+      "fail": 0,
+      "skip": 0
+    },
+    "worst": "warn",
+    "exit_code": 0,
+    "checks": [
+      {
+        "id": "platform",
+        "title": "Host platform",
+        "status": "ok",
+        "detail": "macOS 14.6.1",
+        "data": {
+          "version": "14.6.1",
+          "cpu": "Apple M1 Pro"
+        }
+      },
+      {
+        "id": "power.sleep",
+        "title": "AC idle sleep",
+        "status": "warn",
+        "detail": "the machine idle-sleeps after 15 min on AC power and will drop off the network",
+        "hint": "sudo pmset -a sleep 0",
+        "data": {
+          "minutes": 15
+        }
+      },
+      {
+        "id": "power.wake-on-lan",
+        "title": "Wake on LAN",
+        "status": "warn",
+        "detail": "wake for network access is disabled; the host cannot be woken remotely",
+        "hint": "sudo pmset -a womp 1",
+        "data": {
+          "enabled": false
+        }
+      },
+      {
+        "id": "power.autorestart",
+        "title": "Restart after power loss",
+        "status": "warn",
+        "detail": "a power cut leaves the machine off until someone presses the button",
+        "hint": "sudo pmset -a autorestart 1",
+        "data": {
+          "enabled": false
+        }
+      },
+      {
+        "id": "firewall.state",
+        "title": "Application firewall",
+        "status": "warn",
+        "detail": "the application firewall is off on a machine that listens on the network",
+        "hint": "sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on",
+        "data": {
+          "enabled": false
+        }
+      },
+      {
+        "id": "access.remote-login",
+        "title": "Remote Login (SSH)",
+        "status": "ok",
+        "detail": "Remote Login is enabled"
+      },
+      {
+        "id": "access.ssh-port",
+        "title": "SSH listener",
+        "status": "ok",
+        "detail": "listening on tcp/22: * (all interfaces)",
+        "data": {
+          "addresses": [
+            "*"
+          ],
+          "all_interfaces": true
+        }
+      },
+      {
+        "id": "access.vnc-port",
+        "title": "Screen Sharing (VNC)",
+        "status": "warn",
+        "detail": "nothing listens on tcp/5900; a GUI-only fix would need physical access",
+        "hint": "System Settings > General > Sharing > Screen Sharing"
+      },
+      {
+        "id": "memory.pressure",
+        "title": "Unified memory pressure",
+        "status": "warn",
+        "detail": "6.40 GiB available of 32.00 GiB (20%); wired 12.40 GiB, compressor 2.75 GiB",
+        "hint": "unload idle models with a shorter OLLAMA_KEEP_ALIVE (see: macops governor plan --help)",
+        "data": {
+          "available_bytes": 6871941120,
+          "total_bytes": 34359738368,
+          "available_ratio": 0.2,
+          "wired_bytes": 13309460480,
+          "compressed_bytes": 2949120000
+        }
+      },
+      {
+        "id": "memory.swap",
+        "title": "Swap usage",
+        "status": "ok",
+        "detail": "no swap in use",
+        "data": {
+          "used_bytes": 0,
+          "total_bytes": 2147483648
+        }
+      },
+      {
+        "id": "disk.root",
+        "title": "Disk headroom (/)",
+        "status": "ok",
+        "detail": "192.02 GiB free of 460.43 GiB on / (42% of the volume)",
+        "data": {
+          "available_bytes": 206176780288,
+          "total_bytes": 494384795648,
+          "available_ratio": 0.417,
+          "mount": "/"
+        }
+      }
+    ]
+  },
+  "overloaded": {
+    "tool": "macops",
+    "version": "0.1.0",
+    "generated_at": "2026-12-21T00:15:00+00:00",
+    "platform": "macOS 14.6.1",
+    "hardware": "Apple M1 Pro",
+    "summary": {
+      "ok": 8,
+      "warn": 0,
+      "fail": 3,
+      "skip": 0
+    },
+    "worst": "fail",
+    "exit_code": 1,
+    "checks": [
+      {
+        "id": "platform",
+        "title": "Host platform",
+        "status": "ok",
+        "detail": "macOS 14.6.1",
+        "data": {
+          "version": "14.6.1",
+          "cpu": "Apple M1 Pro"
+        }
+      },
+      {
+        "id": "power.sleep",
+        "title": "AC idle sleep",
+        "status": "ok",
+        "detail": "idle sleep is disabled, the machine stays awake on AC power",
+        "data": {
+          "minutes": 0
+        }
+      },
+      {
+        "id": "power.wake-on-lan",
+        "title": "Wake on LAN",
+        "status": "ok",
+        "detail": "wake for network access is enabled",
+        "data": {
+          "enabled": true
+        }
+      },
+      {
+        "id": "power.autorestart",
+        "title": "Restart after power loss",
+        "status": "ok",
+        "detail": "the machine restarts automatically after a power failure",
+        "data": {
+          "enabled": true
+        }
+      },
+      {
+        "id": "firewall.state",
+        "title": "Application firewall",
+        "status": "ok",
+        "detail": "the application firewall is on"
+      },
+      {
+        "id": "access.remote-login",
+        "title": "Remote Login (SSH)",
+        "status": "ok",
+        "detail": "Remote Login is enabled"
+      },
+      {
+        "id": "access.ssh-port",
+        "title": "SSH listener",
+        "status": "ok",
+        "detail": "listening on tcp/22: * (all interfaces)",
+        "data": {
+          "addresses": [
+            "*"
+          ],
+          "all_interfaces": true
+        }
+      },
+      {
+        "id": "access.vnc-port",
+        "title": "Screen Sharing (VNC)",
+        "status": "ok",
+        "detail": "listening on tcp/5900: *",
+        "data": {
+          "addresses": [
+            "*"
+          ]
+        }
+      },
+      {
+        "id": "memory.pressure",
+        "title": "Unified memory pressure",
+        "status": "fail",
+        "detail": "1.28 GiB available of 32.00 GiB (4%); wired 18.31 GiB, compressor 9.46 GiB",
+        "hint": "unload idle models with a shorter OLLAMA_KEEP_ALIVE (see: macops governor plan --help)",
+        "data": {
+          "available_bytes": 1374388224,
+          "total_bytes": 34359738368,
+          "available_ratio": 0.04,
+          "wired_bytes": 19660800000,
+          "compressed_bytes": 10158080000
+        }
+      },
+      {
+        "id": "memory.swap",
+        "title": "Swap usage",
+        "status": "fail",
+        "detail": "9.50 GiB of 16.00 GiB swap in use - the working set no longer fits in unified memory",
+        "hint": "reduce OLLAMA_NUM_PARALLEL / model size, or unload models when idle",
+        "data": {
+          "used_bytes": 10200547328,
+          "total_bytes": 17179869184
+        }
+      },
+      {
+        "id": "disk.root",
+        "title": "Disk headroom (/)",
+        "status": "fail",
+        "detail": "23.02 GiB free of 460.43 GiB on / (5% of the volume)",
+        "hint": "model blobs live under ~/.ollama/models; prune unused tags with: ollama rm <tag>",
+        "data": {
+          "available_bytes": 24719239168,
+          "total_bytes": 494384795648,
+          "available_ratio": 0.05,
+          "mount": "/"
+        }
+      }
+    ]
+  }
+}
+</script>
+  <script type="application/json" id="macops-sanitize-rules">
+[
+  {
+    "id": "email",
+    "description": "email address",
+    "source": "[A-Za-z0-9._%+-]+@[A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,}",
+    "flags": "g"
+  },
+  {
+    "id": "private-ipv4",
+    "description": "private, CGNAT or mesh VPN IPv4 address",
+    "source": "\\b(?:10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.\\d{1,3}\\.\\d{1,3})\\b",
+    "flags": "g"
+  },
+  {
+    "id": "ipv6-ula",
+    "description": "IPv6 link-local or unique-local address",
+    "source": "\\b(?:fe80|f[cd][0-9a-f]{2}):[0-9a-f:]{2,}",
+    "flags": "gi"
+  },
+  {
+    "id": "token",
+    "description": "credential-shaped token",
+    "source": "(?:gh[pousr]_[A-Za-z0-9]{20,}|github[_]pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{20,})",
+    "flags": "g"
+  },
+  {
+    "id": "private-key",
+    "description": "private key block",
+    "source": "-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----",
+    "flags": "g"
+  },
+  {
+    "id": "tunnel-host",
+    "description": "public tunnel hostname",
+    "source": "(?:[A-Za-z0-9-]+\\.)*(?:trycloudflare\\.com|ngrok(?:-free)?\\.(?:io|app)|loca\\.lt|serveo\\.net|localhost\\.run)",
+    "flags": "g"
+  },
+  {
+    "id": "home-path",
+    "description": "absolute user home path",
+    "source": "(?<![\\w-])/Users/[A-Za-z0-9._-]+/",
+    "flags": "g"
+  },
+  {
+    "id": "phone-kr",
+    "description": "Korean mobile phone number",
+    "source": "(?<![\\d-])01[016789]-?\\d{3,4}-?\\d{4}(?![\\d-])",
+    "flags": "g"
+  },
+  {
+    "id": "rrn-kr",
+    "description": "Korean resident registration number",
+    "source": "(?<![\\d-])\\d{6}-[1-4]\\d{6}(?![\\d-])",
+    "flags": "g"
+  }
+]
+</script>
+  <script src="assets/demo.js"></script>
+</body>
+</html>
